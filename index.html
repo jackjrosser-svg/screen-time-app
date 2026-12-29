@@ -142,11 +142,11 @@ function countPushups(lm) {
 
   const drop = (shoulderY - shoulderTop) / shoulderWidth;
 
-  if (elbow < 90 && drop > 0.2 && stage === "up") {
+  if (elbow < 100 && drop > 0.2 && stage === "up") {
     stage = "down";
     statusEl.textContent = "Down... now push up";
   }
-  if (elbow > 150 && drop < 0.12 && stage === "down") {
+  if (elbow > 140 && drop < 0.12 && stage === "down") {
     stage = "up";
     shoulderTop = shoulderY;
     count++;
