@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Pushup Unlock</title>
+  <style>
+    body { font-family: sans-serif; text-align: center; margin-top: 60px; }
+    button { font-size: 24px; padding: 16px 32px; }
+    #count { font-size: 64px; margin: 20px; }
+  </style>
+</head>
+<body>
+  <h1>Pushup Unlock</h1>
+  <p>Do 10 push-ups to earn your screen back.</p>
+  <div id="count">0</div>
+  <button id="tap">Tap for each push-up</button>
+  <p id="status">Screen locked</p>
+
+  <script>
+    let count = 0;
+    const goal = 10;
+    document.getElementById("tap").onclick = function () {
+      count++;
+      document.getElementById("count").textContent = count;
+      if (count >= goal) {
+        document.getElementById("status").textContent = "Unlocked!";
+      }
+    };
+  </script>
+</body>
+</html>
