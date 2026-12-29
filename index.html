@@ -115,31 +115,45 @@
       }
     }
 
-    function countPushups(lm) {
-      const sides = [
-        [lm[11], lm[13], lm[15]],
-        [lm[12], lm[14], lm[16]]
-      ];
-      const good = sides.filter(s => s.every(p => p.visibility > 0.5));
-      if (good.length === 0) {
-        statusEl.textContent = "Can't see you. Back up so your arms are in view.";
-        return;
-      }
-      const elbow = good
-        .map(s => angle(s[0], s[1], s[2]))
-        .reduce((a, b) => a + b) / good.length;
+let shoulderTop = null;
 
-      if (elbow < 90 && stage === "up") {
-        stage = "down";
-        statusEl.textContent = "Down... now push up";
-      }
-      if (elbow > 150 && stage === "down") {
-        stage = "up";
-        count++;
-        statusEl.textContent = "Nice, keep going";
-        updateUI();
-      }
+function countPushups(lm) {
+  const sides = [
+    [lm[11], lm[13], lm[15]],
+    [lm[12], lm[14], lm[16]]
+  ];
+  const good = sides.filter(s => s.every(p => p.visibility > 0.5));
+  if (good.length === 0) {
+    statusEl.textContent = "Can't see you. Back up so your arms are in view.";
+    return;
+  }
+  const elbow = good
+    .map(s => angle(s[0], s[1], s[2]))
+    .reduce((a, b) => a + b) / good.length;
+
+  const shoulderY = (lm[11].y + lm[12].y) / 2;
+  const shoulderWidth = Math.abs(lm[11].x - lm[12].x) || 0.1;
+
+  if (stage === "up") {
+    if (shoulderTop === null || shoulderY < shoulderTop) {
+      shoulderTop = shoulderY;
     }
+  }
+
+  const drop = (shoulderY - shoulderTop) / shoulderWidth;
+
+  if (elbow < 90 && drop > 0.35 && stage === "up") {
+    stage = "down";
+    statusEl.textContent = "Down... now push up";
+  }
+  if (elbow > 150 && drop < 0.15 && stage === "down") {
+    stage = "up";
+    shoulderTop = shoulderY;
+    count++;
+    statusEl.textContent = "Nice, keep going";
+    updateUI();
+  }
+}
 
     function loop() {
       if (count >= goal) return;
