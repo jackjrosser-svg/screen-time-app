@@ -44,6 +44,26 @@
       object-fit: cover;
       transform: scaleX(-1);
     }
+    .goal-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 16px;
+      color: #8b93a1;
+      font-size: 16px;
+    }
+    .goal-row input {
+      width: 80px;
+      font-size: 22px;
+      font-weight: 700;
+      text-align: center;
+      padding: 8px;
+      border-radius: 12px;
+      border: 2px solid #2a2e36;
+      background: #14161a;
+      color: #f2f4f8;
+    }
     .count-row { font-size: 56px; font-weight: 800; margin-bottom: 4px; }
     .count-row small { font-size: 16px; font-weight: 500; color: #8b93a1; }
     .bar { height: 10px; background: #2a2e36; border-radius: 10px; margin: 12px 0 20px; overflow: hidden; }
@@ -72,10 +92,14 @@
       <video id="video" playsinline muted></video>
       <canvas id="overlay"></canvas>
     </div>
-    <div class="count-row"><span id="count">0</span> <small>of 10</small></div>
+    <div class="goal-row">
+      <label for="goalInput">Push-ups (min 10)</label>
+      <input id="goalInput" type="number" min="10" value="10">
+    </div>
+    <div class="count-row"><span id="count">0</span> <small>of <span id="goalLabel">10</span></small></div>
     <div class="bar"><div class="fill" id="fill"></div></div>
     <button id="start">Start camera</button>
-    <div id="status">face the camera and make sure your whole body is in the frame, head to toe</div>
+    <div id="status">Face the camera and make sure your whole body is in the frame, head to toe.</div>
   </div>
 
   <script type="module">
@@ -90,12 +114,28 @@
     const ctx = canvas.getContext("2d");
     const startBtn = document.getElementById("start");
     const statusEl = document.getElementById("status");
-    const goal = 10;
+    const goalInput = document.getElementById("goalInput");
+    const goalLabel = document.getElementById("goalLabel");
 
+    let goal = 10;
     let count = 0;
     let stage = "up";
     let poseLandmarker;
     let lastVideoTime = -1;
+    let shoulderTop = null;
+
+    function readGoal() {
+      let value = parseInt(goalInput.value, 10);
+      if (isNaN(value) || value < 10) value = 10;
+      goalInput.value = value;
+      return value;
+    }
+
+    goalInput.addEventListener("change", () => {
+      goal = readGoal();
+      goalLabel.textContent = goal;
+      updateUI();
+    });
 
     function angle(a, b, c) {
       const ab = { x: a.x - b.x, y: a.y - b.y };
@@ -107,53 +147,53 @@
 
     function updateUI() {
       document.getElementById("count").textContent = count;
-      document.getElementById("fill").style.width = (count / goal) * 100 + "%";
+      document.getElementById("fill").style.width = Math.min(100, (count / goal) * 100) + "%";
       if (count >= goal) {
         document.getElementById("card").classList.add("unlocked");
         statusEl.textContent = "Unlocked. Nice work!";
-        video.srcObject.getTracks().forEach(t => t.stop());
+        if (video.srcObject) {
+          video.srcObject.getTracks().forEach(t => t.stop());
+        }
       }
     }
 
-let shoulderTop = null;
+    function countPushups(lm) {
+      const sides = [
+        [lm[11], lm[13], lm[15]],
+        [lm[12], lm[14], lm[16]]
+      ];
+      const good = sides.filter(s => s.every(p => p.visibility > 0.5));
+      if (good.length === 0) {
+        statusEl.textContent = "Can't see you. Back up so your arms are in view.";
+        return;
+      }
+      const elbow = good
+        .map(s => angle(s[0], s[1], s[2]))
+        .reduce((a, b) => a + b) / good.length;
 
-function countPushups(lm) {
-  const sides = [
-    [lm[11], lm[13], lm[15]],
-    [lm[12], lm[14], lm[16]]
-  ];
-  const good = sides.filter(s => s.every(p => p.visibility > 0.5));
-  if (good.length === 0) {
-    statusEl.textContent = "Can't see you. Back up so your arms are in view.";
-    return;
-  }
-  const elbow = good
-    .map(s => angle(s[0], s[1], s[2]))
-    .reduce((a, b) => a + b) / good.length;
+      const shoulderY = (lm[11].y + lm[12].y) / 2;
+      const shoulderWidth = Math.abs(lm[11].x - lm[12].x) || 0.1;
 
-  const shoulderY = (lm[11].y + lm[12].y) / 2;
-  const shoulderWidth = Math.abs(lm[11].x - lm[12].x) || 0.1;
+      if (stage === "up") {
+        if (shoulderTop === null || shoulderY < shoulderTop) {
+          shoulderTop = shoulderY;
+        }
+      }
 
-  if (stage === "up") {
-    if (shoulderTop === null || shoulderY < shoulderTop) {
-      shoulderTop = shoulderY;
+      const drop = (shoulderY - shoulderTop) / shoulderWidth;
+
+      if (elbow < 100 && drop > 0.2 && stage === "up") {
+        stage = "down";
+        statusEl.textContent = "Down... now push up";
+      }
+      if (elbow > 140 && drop < 0.12 && stage === "down") {
+        stage = "up";
+        shoulderTop = shoulderY;
+        count++;
+        statusEl.textContent = "Nice, keep going";
+        updateUI();
+      }
     }
-  }
-
-  const drop = (shoulderY - shoulderTop) / shoulderWidth;
-
-  if (elbow < 100 && drop > 0.2 && stage === "up") {
-    stage = "down";
-    statusEl.textContent = "Down... now push up";
-  }
-  if (elbow > 140 && drop < 0.12 && stage === "down") {
-    stage = "up";
-    shoulderTop = shoulderY;
-    count++;
-    statusEl.textContent = "Nice, keep going";
-    updateUI();
-  }
-}
 
     function loop() {
       if (count >= goal) return;
@@ -178,6 +218,13 @@ function countPushups(lm) {
     }
 
     startBtn.onclick = async () => {
+      goal = readGoal();
+      goalLabel.textContent = goal;
+      goalInput.disabled = true;
+      count = 0;
+      stage = "up";
+      shoulderTop = null;
+      updateUI();
       startBtn.disabled = true;
       startBtn.textContent = "Loading...";
       statusEl.textContent = "Loading the body tracker, one sec";
@@ -204,6 +251,7 @@ function countPushups(lm) {
         loop();
       } catch (err) {
         startBtn.disabled = false;
+        goalInput.disabled = false;
         startBtn.textContent = "Start camera";
         statusEl.textContent = "Couldn't start the camera. Check permissions and try again.";
       }
