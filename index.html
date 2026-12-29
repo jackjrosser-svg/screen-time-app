@@ -19,35 +19,35 @@
     .card {
       background: #1d2026;
       border-radius: 28px;
-      padding: 40px 32px;
-      width: 340px;
+      padding: 32px 24px;
+      width: 360px;
+      max-width: 95vw;
       text-align: center;
       box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
     }
     .lock { font-size: 14px; letter-spacing: 3px; color: #8b93a1; margin-bottom: 8px; }
-    h1 { margin: 0 0 28px; font-size: 26px; font-weight: 700; }
-    .ring { position: relative; width: 200px; height: 200px; margin: 0 auto 28px; }
-    .ring svg { transform: rotate(-90deg); }
-    .ring circle { fill: none; stroke-width: 12; }
-    .track { stroke: #2a2e36; }
-    .progress {
-      stroke: #3ddc97;
-      stroke-linecap: round;
-      stroke-dasharray: 534;
-      stroke-dashoffset: 534;
-      transition: stroke-dashoffset 0.4s ease;
+    h1 { margin: 0 0 20px; font-size: 26px; font-weight: 700; }
+    .stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      background: #101216;
+      border-radius: 18px;
+      overflow: hidden;
+      margin-bottom: 20px;
     }
-    .count {
+    video, canvas {
       position: absolute;
       inset: 0;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      font-size: 64px;
-      font-weight: 800;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
     }
-    .count small { font-size: 14px; font-weight: 500; color: #8b93a1; }
+    .count-row { font-size: 56px; font-weight: 800; margin-bottom: 4px; }
+    .count-row small { font-size: 16px; font-weight: 500; color: #8b93a1; }
+    .bar { height: 10px; background: #2a2e36; border-radius: 10px; margin: 12px 0 20px; overflow: hidden; }
+    .fill { height: 100%; width: 0%; background: #3ddc97; transition: width 0.3s ease; }
     button {
       width: 100%;
       font-size: 18px;
@@ -59,8 +59,8 @@
       color: #0d1f17;
       cursor: pointer;
     }
-    button:active { transform: scale(0.98); }
-    #status { margin-top: 20px; color: #8b93a1; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    #status { margin-top: 16px; color: #8b93a1; min-height: 22px; }
     .unlocked #status { color: #3ddc97; font-weight: 700; }
   </style>
 </head>
@@ -68,30 +68,129 @@
   <div class="card" id="card">
     <div class="lock">SCREEN LOCKED</div>
     <h1>Earn it back</h1>
-    <div class="ring">
-      <svg width="200" height="200">
-        <circle class="track" cx="100" cy="100" r="85"></circle>
-        <circle class="progress" id="progress" cx="100" cy="100" r="85"></circle>
-      </svg>
-      <div class="count"><span id="count">0</span><small>of 10</small></div>
+    <div class="stage">
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay"></canvas>
     </div>
-    <button id="tap">Count a push-up</button>
-    <div id="status">Do 10 push-ups to unlock</div>
+    <div class="count-row"><span id="count">0</span> <small>of 10</small></div>
+    <div class="bar"><div class="fill" id="fill"></div></div>
+    <button id="start">Start camera</button>
+    <div id="status">Prop your phone to the side so it can see your whole body</div>
   </div>
 
-  <script>
-    let count = 0;
+  <script type="module">
+    import {
+      PoseLandmarker,
+      FilesetResolver,
+      DrawingUtils
+    } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("overlay");
+    const ctx = canvas.getContext("2d");
+    const startBtn = document.getElementById("start");
+    const statusEl = document.getElementById("status");
     const goal = 10;
-    const circumference = 534;
-    document.getElementById("tap").onclick = function () {
-      if (count >= goal) return;
-      count++;
+
+    let count = 0;
+    let stage = "up";
+    let poseLandmarker;
+    let lastVideoTime = -1;
+
+    function angle(a, b, c) {
+      const ab = { x: a.x - b.x, y: a.y - b.y };
+      const cb = { x: c.x - b.x, y: c.y - b.y };
+      const dot = ab.x * cb.x + ab.y * cb.y;
+      const mag = Math.hypot(ab.x, ab.y) * Math.hypot(cb.x, cb.y);
+      return (Math.acos(dot / mag) * 180) / Math.PI;
+    }
+
+    function updateUI() {
       document.getElementById("count").textContent = count;
-      document.getElementById("progress").style.strokeDashoffset =
-        circumference - (count / goal) * circumference;
+      document.getElementById("fill").style.width = (count / goal) * 100 + "%";
       if (count >= goal) {
         document.getElementById("card").classList.add("unlocked");
-        document.getElementById("status").textContent = "Unlocked. Nice work!";
+        statusEl.textContent = "Unlocked. Nice work!";
+        video.srcObject.getTracks().forEach(t => t.stop());
+      }
+    }
+
+    function countPushups(lm) {
+      const sides = [
+        [lm[11], lm[13], lm[15]],
+        [lm[12], lm[14], lm[16]]
+      ];
+      const good = sides.filter(s => s.every(p => p.visibility > 0.5));
+      if (good.length === 0) {
+        statusEl.textContent = "Can't see you. Back up so your arms are in view.";
+        return;
+      }
+      const elbow = good
+        .map(s => angle(s[0], s[1], s[2]))
+        .reduce((a, b) => a + b) / good.length;
+
+      if (elbow < 90 && stage === "up") {
+        stage = "down";
+        statusEl.textContent = "Down... now push up";
+      }
+      if (elbow > 150 && stage === "down") {
+        stage = "up";
+        count++;
+        statusEl.textContent = "Nice, keep going";
+        updateUI();
+      }
+    }
+
+    function loop() {
+      if (count >= goal) return;
+      if (video.currentTime !== lastVideoTime && video.videoWidth) {
+        lastVideoTime = video.currentTime;
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const result = poseLandmarker.detectForVideo(video, performance.now());
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (result.landmarks.length > 0) {
+          const lm = result.landmarks[0];
+          const drawing = new DrawingUtils(ctx);
+          drawing.drawLandmarks(lm, { radius: 4, color: "#3ddc97" });
+          drawing.drawConnectors(lm, PoseLandmarker.POSE_CONNECTIONS, {
+            color: "#ffffff66",
+            lineWidth: 2
+          });
+          countPushups(lm);
+        }
+      }
+      requestAnimationFrame(loop);
+    }
+
+    startBtn.onclick = async () => {
+      startBtn.disabled = true;
+      startBtn.textContent = "Loading...";
+      statusEl.textContent = "Loading the body tracker, one sec";
+      try {
+        const fileset = await FilesetResolver.forVisionTasks(
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+        );
+        poseLandmarker = await PoseLandmarker.createFromOptions(fileset, {
+          baseOptions: {
+            modelAssetPath:
+              "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task"
+          },
+          runningMode: "VIDEO",
+          numPoses: 1
+        });
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: 640, height: 480 }
+        });
+        video.srcObject = stream;
+        await video.play();
+        startBtn.textContent = "Camera on";
+        statusEl.textContent = "Get in push-up position";
+        loop();
+      } catch (err) {
+        startBtn.disabled = false;
+        startBtn.textContent = "Start camera";
+        statusEl.textContent = "Couldn't start the camera. Check permissions and try again.";
       }
     };
   </script>
