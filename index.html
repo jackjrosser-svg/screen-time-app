@@ -123,6 +123,27 @@
     let poseLandmarker;
     let lastVideoTime = -1;
     let shoulderTop = null;
+    function beep(freq, ms) {
+  try {
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.frequency.value = freq;
+    gain.gain.value = 0.1;
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start();
+    osc.stop(ac.currentTime + ms / 1000);
+  } catch (e) {}
+}
+
+function say(text) {
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+  }
+}
+
 
     function readGoal() {
       let value = parseInt(goalInput.value, 10);
@@ -151,6 +172,10 @@
       if (count >= goal) {
         document.getElementById("card").classList.add("unlocked");
         statusEl.textContent = "Unlocked. Nice work!";
+        beep(523, 150);
+setTimeout(() => beep(659, 150), 160);
+setTimeout(() => beep(784, 300), 320);
+say("Unlocked");
         if (video.srcObject) {
           video.srcObject.getTracks().forEach(t => t.stop());
         }
@@ -190,6 +215,9 @@
         stage = "up";
         shoulderTop = shoulderY;
         count++;
+        beep(880, 120);
+if (count < goal) say(String(count));
+
         statusEl.textContent = "Nice, keep going";
         updateUI();
       }
