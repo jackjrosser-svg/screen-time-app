@@ -26,7 +26,9 @@
       box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
     }
     .lock { font-size: 14px; letter-spacing: 3px; color: #8b93a1; margin-bottom: 8px; }
-    h1 { margin: 0 0 20px; font-size: 26px; font-weight: 700; }
+    h1 { margin: 0 0 8px; font-size: 26px; font-weight: 700; }
+    .best { color: #8b93a1; font-size: 15px; margin-bottom: 16px; }
+    .best b { color: #3ddc97; }
     .stage {
       position: relative;
       width: 100%;
@@ -36,7 +38,7 @@
       overflow: hidden;
       margin-bottom: 20px;
     }
-    video, canvas {
+    video, canvas.overlay {
       position: absolute;
       inset: 0;
       width: 100%;
@@ -82,15 +84,24 @@
     button:disabled { opacity: 0.5; cursor: default; }
     #status { margin-top: 16px; color: #8b93a1; min-height: 22px; }
     .unlocked #status { color: #3ddc97; font-weight: 700; }
+    #confetti {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
   </style>
 </head>
 <body>
+  <canvas id="confetti"></canvas>
   <div class="card" id="card">
     <div class="lock">SCREEN LOCKED</div>
     <h1>Earn it back</h1>
+    <div class="best">Best: <b id="bestScore">0</b></div>
     <div class="stage">
       <video id="video" playsinline muted></video>
-      <canvas id="overlay"></canvas>
+      <canvas class="overlay" id="overlay"></canvas>
     </div>
     <div class="goal-row">
       <label for="goalInput">Push-ups (min 10)</label>
@@ -116,6 +127,7 @@
     const statusEl = document.getElementById("status");
     const goalInput = document.getElementById("goalInput");
     const goalLabel = document.getElementById("goalLabel");
+    const bestEl = document.getElementById("bestScore");
 
     let goal = 10;
     let count = 0;
@@ -123,27 +135,72 @@
     let poseLandmarker;
     let lastVideoTime = -1;
     let shoulderTop = null;
+    let best = parseInt(localStorage.getItem("pushupBest") || "0", 10);
+    bestEl.textContent = best;
+
     function beep(freq, ms) {
-  try {
-    const ac = new (window.AudioContext || window.webkitAudioContext)();
-    const osc = ac.createOscillator();
-    const gain = ac.createGain();
-    osc.frequency.value = freq;
-    gain.gain.value = 0.1;
-    osc.connect(gain);
-    gain.connect(ac.destination);
-    osc.start();
-    osc.stop(ac.currentTime + ms / 1000);
-  } catch (e) {}
-}
+      try {
+        const ac = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.frequency.value = freq;
+        gain.gain.value = 0.1;
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start();
+        osc.stop(ac.currentTime + ms / 1000);
+      } catch (e) {}
+    }
 
-function say(text) {
-  if ("speechSynthesis" in window) {
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
-  }
-}
+    function say(text) {
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+      }
+    }
 
+    function confettiBurst() {
+      const c = document.getElementById("confetti");
+      const cx = c.getContext("2d");
+      c.width = window.innerWidth;
+      c.height = window.innerHeight;
+      const colors = ["#3ddc97", "#ffd166", "#ef476f", "#118ab2", "#ffffff"];
+      const pieces = [];
+      for (let i = 0; i < 160; i++) {
+        pieces.push({
+          x: c.width / 2,
+          y: c.height / 2,
+          vx: (Math.random() - 0.5) * 18,
+          vy: Math.random() * -16 - 4,
+          size: Math.random() * 8 + 4,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          spin: Math.random() * 6
+        });
+      }
+      let frames = 0;
+      function tick() {
+        cx.clearRect(0, 0, c.width, c.height);
+        pieces.forEach(p => {
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += 0.45;
+          p.spin += 0.2;
+          cx.save();
+          cx.translate(p.x, p.y);
+          cx.rotate(p.spin);
+          cx.fillStyle = p.color;
+          cx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+          cx.restore();
+        });
+        frames++;
+        if (frames < 150) {
+          requestAnimationFrame(tick);
+        } else {
+          cx.clearRect(0, 0, c.width, c.height);
+        }
+      }
+      tick();
+    }
 
     function readGoal() {
       let value = parseInt(goalInput.value, 10);
@@ -173,9 +230,15 @@ function say(text) {
         document.getElementById("card").classList.add("unlocked");
         statusEl.textContent = "Unlocked. Nice work!";
         beep(523, 150);
-setTimeout(() => beep(659, 150), 160);
-setTimeout(() => beep(784, 300), 320);
-say("Unlocked");
+        setTimeout(() => beep(659, 150), 160);
+        setTimeout(() => beep(784, 300), 320);
+        say("Unlocked");
+        confettiBurst();
+        if (count > best) {
+          best = count;
+          localStorage.setItem("pushupBest", String(best));
+          bestEl.textContent = best;
+        }
         if (video.srcObject) {
           video.srcObject.getTracks().forEach(t => t.stop());
         }
@@ -207,7 +270,7 @@ say("Unlocked");
 
       const drop = (shoulderY - shoulderTop) / shoulderWidth;
 
-      if (elbow < 100 && drop > 0.5 && stage === "up") {
+      if (elbow < 100 && drop > 0.15 && stage === "up") {
         stage = "down";
         statusEl.textContent = "Down... now push up";
       }
@@ -215,10 +278,11 @@ say("Unlocked");
         stage = "up";
         shoulderTop = shoulderY;
         count++;
-        beep(880, 120);
-if (count < goal) say(String(count));
-
         statusEl.textContent = "Nice, keep going";
+        if (count < goal) {
+          beep(880, 120);
+          say(String(count));
+        }
         updateUI();
       }
     }
@@ -252,7 +316,8 @@ if (count < goal) say(String(count));
       count = 0;
       stage = "up";
       shoulderTop = null;
-      updateUI();
+      document.getElementById("count").textContent = 0;
+      document.getElementById("fill").style.width = "0%";
       startBtn.disabled = true;
       startBtn.textContent = "Loading...";
       statusEl.textContent = "Loading the body tracker, one sec";
