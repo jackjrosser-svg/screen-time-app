@@ -46,6 +46,17 @@
       object-fit: cover;
       transform: scaleX(-1);
     }
+    #countdown {
+      position: absolute;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 120px;
+      font-weight: 800;
+      color: #3ddc97;
+      background: rgba(20, 22, 26, 0.55);
+    }
     .goal-row {
       display: flex;
       align-items: center;
@@ -102,6 +113,7 @@
     <div class="stage">
       <video id="video" playsinline muted></video>
       <canvas class="overlay" id="overlay"></canvas>
+      <div id="countdown"></div>
     </div>
     <div class="goal-row">
       <label for="goalInput">Push-ups (min 10)</label>
@@ -128,6 +140,7 @@
     const goalInput = document.getElementById("goalInput");
     const goalLabel = document.getElementById("goalLabel");
     const bestEl = document.getElementById("bestScore");
+    const countdownEl = document.getElementById("countdown");
 
     let goal = 10;
     let count = 0;
@@ -135,6 +148,7 @@
     let poseLandmarker;
     let lastVideoTime = -1;
     let shoulderTop = null;
+    let counting = false;
     let best = parseInt(localStorage.getItem("pushupBest") || "0", 10);
     bestEl.textContent = best;
 
@@ -157,6 +171,29 @@
         window.speechSynthesis.cancel();
         window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
       }
+    }
+
+    function runCountdown(seconds, done) {
+      let left = seconds;
+      countdownEl.style.display = "flex";
+      countdownEl.textContent = left;
+      statusEl.textContent = "Get in position...";
+      beep(660, 100);
+      const timer = setInterval(() => {
+        left--;
+        if (left > 0) {
+          countdownEl.textContent = left;
+          beep(660, 100);
+        } else {
+          clearInterval(timer);
+          countdownEl.textContent = "GO";
+          beep(990, 300);
+          setTimeout(() => {
+            countdownEl.style.display = "none";
+          }, 600);
+          done();
+        }
+      }, 1000);
     }
 
     function confettiBurst() {
@@ -303,7 +340,7 @@
             color: "#ffffff66",
             lineWidth: 2
           });
-          countPushups(lm);
+          if (counting) countPushups(lm);
         }
       }
       requestAnimationFrame(loop);
@@ -316,6 +353,7 @@
       count = 0;
       stage = "up";
       shoulderTop = null;
+      counting = false;
       document.getElementById("count").textContent = 0;
       document.getElementById("fill").style.width = "0%";
       startBtn.disabled = true;
@@ -340,8 +378,13 @@
         video.srcObject = stream;
         await video.play();
         startBtn.textContent = "Camera on";
-        statusEl.textContent = "Get in push-up position";
         loop();
+        runCountdown(5, () => {
+          shoulderTop = null;
+          stage = "up";
+          counting = true;
+          statusEl.textContent = "Go! Start your push-ups";
+        });
       } catch (err) {
         startBtn.disabled = false;
         goalInput.disabled = false;
